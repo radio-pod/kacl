@@ -1,0 +1,28 @@
+﻿services:
+  icecast:
+    image: moul/icecast:latest
+    ports:
+      - "8000:8000"
+
+  fergliesoap:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      ASPNETCORE_URLS: http://+:8080
+      Automation__Icecast__Host: icecast
+      Automation__Icecast__Port: 8000
+      Automation__Icecast__SourceUser: source
+      Automation__Icecast__SourcePassword: hackme
+      Automation__DeadAirFolder: /app/media/dead-air
+      Automation__JingleFolder: /app/media/jingles
+      Automation__HlsOutputFolder: /app/stream/hls
+      Automation__DatabasePath: /app/data/automation.db
+    depends_on:
+      - icecast
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./media:/app/media
+      - ./data:/app/data
+      - ./stream:/app/stream
