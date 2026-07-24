@@ -1,22 +1,26 @@
-using FerglieSoap.Models;
+using KACL.Models;
 
-namespace FerglieSoap.Services;
+namespace KACL.Services;
 
-public interface IPlayoutCoordinator
-{
-    Task<bool> StartShowAsync(Guid showId, string reason, CancellationToken cancellationToken);
+public interface IPlayoutCoordinator {
+  Task<ExternalPlayoutStartResult> StartExternalSessionAsync(
+    ExternalPlayoutStartRequest request,
+    string contentRootPath,
+    CancellationToken cancellationToken);
 
-    Task<bool> StopShowAsync(Guid showId, string reason, CancellationToken cancellationToken);
+  Task<bool> StartShowAsync(Guid showId, string reason, CancellationToken cancellationToken);
 
-    Task<bool> StopActiveShowAsync(string reason, CancellationToken cancellationToken);
+  Task<bool> StopShowAsync(Guid showId, string reason, CancellationToken cancellationToken);
 
-    Task SkipCurrentTrackAsync(string reason, CancellationToken cancellationToken);
+  Task<bool> StopActiveShowAsync(string reason, CancellationToken cancellationToken);
 
-    Task<PlayoutTrack?> SelectNextTrackAsync(CancellationToken cancellationToken);
+  Task SkipCurrentTrackAsync(string reason, CancellationToken cancellationToken);
 
-    TimeSpan GetTrackWindow(PlayoutTrack track);
+  Task<PlayoutTrack?> SelectNextTrackAsync(CancellationToken cancellationToken);
 
-    Task<bool> WaitForInterruptAsync(TimeSpan duration, CancellationToken cancellationToken);
+  TimeSpan GetTrackWindow(PlayoutTrack track);
 
-    PlayoutSnapshot GetSnapshot();
+  Task<bool> WaitForInterruptAsync(TimeSpan duration, CancellationToken cancellationToken);
+
+  PlayoutSnapshot GetSnapshot();
 }

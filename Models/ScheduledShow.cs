@@ -1,4 +1,4 @@
-namespace FerglieSoap.Models;
+namespace KACL.Models;
 
 public sealed class ScheduledShow {
   public Guid Id { get; set; } = Guid.NewGuid();

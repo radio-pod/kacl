@@ -1,6 +1,5 @@
-namespace FerglieSoap.Services;
+namespace KACL.Services;
 
-public interface IAudioProbeService
-{
-    Task<TimeSpan> GetDurationAsync(string filePath, CancellationToken cancellationToken);
+public interface IAudioProbeService {
+  Task<TimeSpan> GetDurationAsync(string filePath, CancellationToken cancellationToken);
 }

@@ -1,8 +1,7 @@
-using FerglieSoap.Models;
+using KACL.Models;
 
-namespace FerglieSoap.Services;
+namespace KACL.Services;
 
-public interface IStreamOutputService
-{
-    StreamStatusSnapshot GetStatus();
+public interface IStreamOutputService {
+  StreamStatusSnapshot GetStatus();
 }

@@ -1,6 +1,5 @@
-namespace FerglieSoap.Services;
+namespace KACL.Services;
 
-public interface IShowSchedulerService
-{
-    Task SyncAsync(CancellationToken cancellationToken);
+public interface IShowSchedulerService {
+  Task SyncAsync(CancellationToken cancellationToken);
 }

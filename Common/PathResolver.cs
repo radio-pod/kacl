@@ -1,4 +1,4 @@
-namespace FerglieSoap.Common;
+namespace KACL.Common;
 
 public static class PathResolver {
   public static string Resolve(string contentRootPath, string value) {

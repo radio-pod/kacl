@@ -1,10 +1,9 @@
-namespace FerglieSoap.Models;
+namespace KACL.Models;
 
 public sealed record StreamStatusSnapshot(
-    bool Mp3ProcessRunning,
-    bool AacProcessRunning,
-    bool HlsProcessRunning,
-    string? ActiveTrackPath,
-    DateTimeOffset? LastRestartUtc,
-    string? LastError,
-    DateTimeOffset GeneratedUtc);
+  bool EncoderRunning,
+  int ListenerCount,
+  string? ActiveTrackPath,
+  DateTimeOffset? LastTrackChangeUtc,
+  string? LastError,
+  DateTimeOffset GeneratedUtc);

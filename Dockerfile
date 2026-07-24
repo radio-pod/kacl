@@ -1,4 +1,10 @@
 ﻿FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS base
+# NAudio.Lame.CrossPlatform P/Invokes into native libmp3lame for MP3 encoding
+# (everything else — decode, resample, crossfade — is pure managed NAudio/
+# NLayer, no native dep). Must be present before dropping to APP_UID below.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends libmp3lame0 \
+  && rm -rf /var/lib/apt/lists/*
 USER $APP_UID
 WORKDIR /app
 EXPOSE 8080
@@ -6,18 +12,18 @@ EXPOSE 8080
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 ARG BUILD_CONFIGURATION=Release
 WORKDIR /src
-COPY ["FerglieSoap.csproj", "./"]
-RUN dotnet restore "FerglieSoap.csproj"
+COPY ["kacl.csproj", "./"]
+RUN dotnet restore "kacl.csproj"
 COPY . .
 WORKDIR "/src/"
-RUN dotnet build "./FerglieSoap.csproj" -c $BUILD_CONFIGURATION -o /app/build
+RUN dotnet build "./kacl.csproj" -c $BUILD_CONFIGURATION -o /app/build
 
 FROM build AS publish
 ARG BUILD_CONFIGURATION=Release
-RUN dotnet publish "./FerglieSoap.csproj" -c $BUILD_CONFIGURATION -o /app/publish /p:UseAppHost=false
+RUN dotnet publish "./kacl.csproj" -c $BUILD_CONFIGURATION -o /app/publish /p:UseAppHost=false
 
 FROM base AS final
 WORKDIR /app
 COPY --from=publish /app/publish .
 ENV ASPNETCORE_URLS=http://+:8080
-ENTRYPOINT ["dotnet", "FerglieSoap.dll"]
+ENTRYPOINT ["dotnet", "kacl.dll"]

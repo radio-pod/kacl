@@ -1,6 +1,6 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FerglieSoap", "FerglieSoap.csproj", "{92820A97-03D4-4185-91F7-8B192BEF7A68}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "KACL", "kacl.csproj", "{92820A97-03D4-4185-91F7-8B192BEF7A68}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
