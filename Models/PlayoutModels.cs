@@ -27,4 +27,12 @@ public sealed record PlayoutSnapshot(
   DateTimeOffset? CurrentTrackStartedUtc,
   TimeSpan? CurrentTrackDuration,
   int TracksSinceLastJingle,
-  long TrackSequence);
+  long TrackSequence,
+  string? ReportedSource,
+  string? ReportedTrackPath,
+  string? ReportedShowName,
+  string? ReportedTrackTitle,
+  string? ReportedTrackArtist,
+  string? ReportedTrackImageUrl,
+  DateTimeOffset? ReportedTrackStartedUtc,
+  TimeSpan? ReportedTrackDuration);

@@ -41,12 +41,20 @@ public sealed class StreamingPipelineService(
   }
 
   protected override async Task ExecuteAsync(CancellationToken stoppingToken) {
-    // AudioMixEngine.ExecuteAsync sets its format on its own first tick;
-    // wait for it rather than racing StartAsync ordering between the two
-    // hosted services.
+    // AudioMixEngine.ExecuteAsync sets _format and _outputWrapper as two
+    // separate field writes on its first tick, in that order — waiting on
+    // Format here (as this used to) only proves the *first* write has
+    // happened, not the second, and since these are two independently
+    // scheduled BackgroundServices there's a real window where Format
+    // stops throwing before Output does. This crashed the whole host
+    // (InvalidOperationException from an unprotected `audioMixEngine.Output`
+    // read a few lines below, fatal by default via
+    // HostOptions.BackgroundServiceExceptionBehavior). Wait on Output
+    // itself — the field actually needed next — so there's no gap left to
+    // race.
     while (true) {
       try {
-        _ = audioMixEngine.Format;
+        _ = audioMixEngine.Output;
         break;
       } catch (InvalidOperationException) {
         await Task.Delay(50, stoppingToken);
@@ -77,7 +85,42 @@ public sealed class StreamingPipelineService(
 
     try {
       while (!stoppingToken.IsCancellationRequested) {
-        var read = output.Read(floatBuffer, 0, floatBuffer.Length);
+        // ISampleProvider.Read is allowed to return fewer samples than
+        // requested even when more audio is available right now (NLayer's
+        // MP3 frame decoding and WdlResamplingSampleProvider both routinely
+        // do this) — a single un-looped call here would silently encode
+        // less than 100ms of audio some ticks while the pacing below still
+        // advances by a full 100ms, letting real consumption drift behind
+        // wall-clock time. That drift is what let AudioMixEngine's
+        // wall-clock-timed transitions fire before a crossfade's
+        // sample-count-based completion, nesting a second crossfade on top
+        // of an unfinished one and producing audible warbling on
+        // transitions. Loop until the buffer is actually full.
+        // Capped, not just "until zero": a provider that keeps returning
+        // small nonzero counts without ever truly hitting EOF (seen with
+        // certain NAudio decoder/resampler edge cases) would otherwise spin
+        // this loop forever — the encoder loop, and eventually the whole
+        // process, hanging rather than a clean stop. 64 iterations is far
+        // more than any well-behaved provider needs to fill one 100ms
+        // buffer; hitting the cap just means this tick encodes whatever
+        // was actually read instead of the full 100ms, which is the same
+        // graceful degradation a true partial read already gets.
+        const int maxReadAttempts = 64;
+        var read = 0;
+        var attempts = 0;
+        while (read < floatBuffer.Length && attempts < maxReadAttempts) {
+          var chunkRead = output.Read(floatBuffer, read, floatBuffer.Length - read);
+          attempts++;
+          if (chunkRead <= 0) {
+            break;
+          }
+          read += chunkRead;
+        }
+        if (attempts >= maxReadAttempts && read < floatBuffer.Length) {
+          logger.LogWarning(
+            "Output.Read returned small partial reads {Attempts} times in a row without reaching EOF or filling the buffer ({Read}/{Requested} samples) — capping this tick instead of spinning.",
+            attempts, read, floatBuffer.Length);
+        }
         if (read > 0) {
           ConvertFloatToPcm16(floatBuffer, read, pcmBytes);
           encoder.Write(pcmBytes, 0, read * 2);

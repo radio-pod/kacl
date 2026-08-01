@@ -5,9 +5,9 @@ using KACL.Api.Library;
 using KACL.Api.Playout;
 using KACL.Api.Shows;
 using KACL.Api.Stream;
-using KACL.Api.Webhooks;
 using KACL.Common;
 using KACL.Data;
+using KACL.Hubs;
 using KACL.Options;
 using KACL.Services;
 using Microsoft.EntityFrameworkCore;
@@ -31,7 +31,7 @@ if (!string.IsNullOrWhiteSpace(databaseDirectory)) {
 builder.Services.AddDbContext<AutomationDbContext>(options =>
   options.UseSqlite($"Data Source={databasePath}"));
 
-builder.Services.AddHttpClient("webhook-delivery");
+builder.Services.AddSignalR();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options => {
@@ -56,14 +56,18 @@ builder.Services.AddSingleton<IMediaLibraryService, MediaLibraryService>();
 builder.Services.AddSingleton<IAudioProbeService, FfprobeAudioProbeService>();
 builder.Services.AddSingleton<IPlayoutCoordinator, PlayoutCoordinator>();
 builder.Services.AddSingleton<IPlayoutEventPublisher, PlayoutEventPublisher>();
-builder.Services.AddHostedService<WebhookDeliveryWorker>();
-builder.Services.AddSingleton<LiveStreamBroadcaster>();
-builder.Services.AddSingleton<AudioMixEngine>();
-builder.Services.AddHostedService(sp => sp.GetRequiredService<AudioMixEngine>());
-builder.Services.AddSingleton<StreamingPipelineService>();
-builder.Services.AddSingleton<IStreamOutputService>(sp => sp.GetRequiredService<StreamingPipelineService>());
-builder.Services.AddHostedService(sp => sp.GetRequiredService<StreamingPipelineService>());
 
+// Scheduler bootstrap (including startup show recovery) must run — and
+// finish — before AudioMixEngine's hosted service starts. AudioMixEngine
+// picks its first track the moment its background loop runs, and a
+// BackgroundService's StartAsync returns as soon as that loop is kicked
+// off rather than waiting for it — so if recovery ran after, the engine
+// could already be minutes into a dead-air track by the time recovery
+// calls StartShowAsync, and the resulting interrupt signal arrives before
+// the engine is actually waiting on it and gets silently dropped by
+// WaitForInterruptAsync's own stale-signal drain. Registering this first
+// means the host awaits recovery to completion before AudioMixEngine's
+// StartAsync — and therefore its first track selection — ever runs.
 if (bootstrapOptions.InternalSchedulerEnabled) {
   builder.Services.AddQuartz();
   builder.Services.AddQuartzHostedService(options => { options.WaitForJobsToComplete = true; });
@@ -72,6 +76,13 @@ if (bootstrapOptions.InternalSchedulerEnabled) {
 } else {
   builder.Services.AddSingleton<IShowSchedulerService, NoopShowSchedulerService>();
 }
+
+builder.Services.AddSingleton<LiveStreamBroadcaster>();
+builder.Services.AddSingleton<AudioMixEngine>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<AudioMixEngine>());
+builder.Services.AddSingleton<StreamingPipelineService>();
+builder.Services.AddSingleton<IStreamOutputService>(sp => sp.GetRequiredService<StreamingPipelineService>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<StreamingPipelineService>());
 
 var app = builder.Build();
 await EnsureStorageAsync(app);
@@ -87,7 +98,7 @@ app.MapShowEndpoints();
 app.MapPlayoutEndpoints();
 app.MapStreamEndpoints();
 app.MapControlEndpoints();
-app.MapWebhookEndpoints();
+app.MapHub<PlayoutHub>("/hubs/playout");
 
 await app.RunAsync();
 

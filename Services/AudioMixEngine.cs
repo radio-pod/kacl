@@ -125,6 +125,20 @@ public sealed class AudioMixEngine(
 
     public void SwapIn(ISampleProvider next, IDisposable? outgoingDecoder, WaveFormat format, double crossfadeSeconds) {
       lock (_lock) {
+        // If a previous crossfade hasn't finished yet — a manual skip
+        // landing inside the crossfade window is the main way this
+        // happens, since normal track-window timing always leaves at
+        // least one full crossfade's worth of gap — snap it straight to
+        // its own incoming side instead of nesting a second crossfade on
+        // top of an unfinished one. Nesting sums two overlapping fade
+        // curves and is audible as warbling/pumping; a snap is a single
+        // discontinuity at worst; fully finishing normally is silent, and
+        // is what happens in the overwhelmingly common case.
+        if (_current is CrossfadeSampleProvider inProgress) {
+          _current = inProgress.Incoming;
+          inProgress.DisposeOutgoing();
+        }
+
         _current = crossfadeSeconds > 0
           ? new CrossfadeSampleProvider(_current, next, outgoingDecoder, format, TimeSpan.FromSeconds(crossfadeSeconds))
           : next;

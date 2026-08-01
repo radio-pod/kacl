@@ -21,6 +21,7 @@ public sealed class PlayoutCoordinator(
 
   private ActiveShowRuntime? _activeSession;
   private PlayoutTrack? _currentTrack;
+  private PlayoutTrack? _reportedTrack;
   private long _trackSequence;
   private int _tracksSinceLastJingle;
 
@@ -242,6 +243,7 @@ public sealed class PlayoutCoordinator(
       lock (_stateLock) {
         if (_currentTrack is not null) {
           _currentTrack = null;
+          _reportedTrack = null;
           _trackSequence++;
         }
       }
@@ -268,43 +270,86 @@ public sealed class PlayoutCoordinator(
       Duration: duration);
 
     string? previousSource;
+    long sequenceAtSelection;
     lock (_stateLock) {
       previousSource = _currentTrack?.Source;
       _currentTrack = nextTrack;
       _trackSequence++;
+      sequenceAtSelection = _trackSequence;
       _tracksSinceLastJingle = nextTrack.Source.Equals("jingle", StringComparison.OrdinalIgnoreCase)
         ? 0
         : _tracksSinceLastJingle + 1;
     }
 
-    await eventPublisher.PublishAsync(
-      "playout.track.started",
-      new {
-        sessionId = nextTrack.SessionId,
-        showId = nextTrack.ShowId,
-        source = nextTrack.Source,
-        title = nextTrack.Title,
-        artist = nextTrack.Artist,
-        imageUrl = nextTrack.ImageUrl,
-        trackPath = nextTrack.FilePath,
-        startedAtUtc = nextTrack.StartedUtc,
-        durationSeconds = nextTrack.Duration.TotalSeconds,
-      },
-      cancellationToken);
+    // AudioMixEngine starts crossfading into this track the moment it gets
+    // it back from this call, but it isn't actually the sole thing on air
+    // until the crossfade finishes — report it (webhook + GetSnapshot) only
+    // once that's true, so the Now Playing display doesn't jump ahead of
+    // what listeners are actually hearing by the crossfade's duration.
+    var crossfadeSeconds = Math.Clamp(
+      options.Audio.CrossfadeSeconds,
+      0,
+      GetTrackWindow(nextTrack).TotalSeconds / 2);
 
-    if (nextTrack.Source.Equals("dead-air", StringComparison.OrdinalIgnoreCase) &&
-        !string.Equals(previousSource, "dead-air", StringComparison.OrdinalIgnoreCase)) {
-      await eventPublisher.PublishAsync(
-        "playout.fallback.started",
-        new {
-          reason = "No scheduled audio available.",
-          startedAtUtc = nextTrack.StartedUtc,
-          trackPath = nextTrack.FilePath,
-        },
-        cancellationToken);
-    }
+    _ = ReportTrackStartedAsync(nextTrack, previousSource, sequenceAtSelection, crossfadeSeconds, cancellationToken);
 
     return nextTrack;
+  }
+
+  private async Task ReportTrackStartedAsync(
+    PlayoutTrack track,
+    string? previousSource,
+    long sequenceAtSelection,
+    double crossfadeSeconds,
+    CancellationToken cancellationToken) {
+    try {
+      if (crossfadeSeconds > 0) {
+        await Task.Delay(TimeSpan.FromSeconds(crossfadeSeconds), cancellationToken);
+      }
+
+      lock (_stateLock) {
+        if (_trackSequence != sequenceAtSelection) {
+          // A newer track already superseded this one (e.g. a manual skip
+          // during the crossfade) before it ever became the sole thing on
+          // air — that track's own delayed report will fire instead, so
+          // don't publish stale/incorrect state for this one.
+          return;
+        }
+
+        _reportedTrack = track;
+      }
+
+      await eventPublisher.PublishAsync(
+        "playout.track.started",
+        new {
+          sessionId = track.SessionId,
+          showId = track.ShowId,
+          source = track.Source,
+          title = track.Title,
+          artist = track.Artist,
+          imageUrl = track.ImageUrl,
+          trackPath = track.FilePath,
+          startedAtUtc = track.StartedUtc,
+          durationSeconds = track.Duration.TotalSeconds,
+        },
+        cancellationToken);
+
+      if (track.Source.Equals("dead-air", StringComparison.OrdinalIgnoreCase) &&
+          !string.Equals(previousSource, "dead-air", StringComparison.OrdinalIgnoreCase)) {
+        await eventPublisher.PublishAsync(
+          "playout.fallback.started",
+          new {
+            reason = "No scheduled audio available.",
+            startedAtUtc = track.StartedUtc,
+            trackPath = track.FilePath,
+          },
+          cancellationToken);
+      }
+    } catch (OperationCanceledException) {
+      // Service shutting down — nothing to report.
+    } catch (Exception exception) {
+      logger.LogError(exception, "Failed to report track started for {TrackPath}.", track.FilePath);
+    }
   }
 
   public TimeSpan GetTrackWindow(PlayoutTrack track) {
@@ -371,7 +416,19 @@ public sealed class PlayoutCoordinator(
         CurrentTrackStartedUtc: _currentTrack?.StartedUtc,
         CurrentTrackDuration: _currentTrack?.Duration,
         TracksSinceLastJingle: _tracksSinceLastJingle,
-        TrackSequence: _trackSequence);
+        TrackSequence: _trackSequence,
+        // Lags Current* by the crossfade duration — this is what's actually
+        // audible on the stream right now, not just what the engine has
+        // started mixing in. Display/reporting consumers (Now Playing)
+        // should read these, not Current*.
+        ReportedSource: _reportedTrack?.Source,
+        ReportedTrackPath: _reportedTrack?.FilePath,
+        ReportedShowName: _reportedTrack?.ShowName,
+        ReportedTrackTitle: _reportedTrack?.Title,
+        ReportedTrackArtist: _reportedTrack?.Artist,
+        ReportedTrackImageUrl: _reportedTrack?.ImageUrl,
+        ReportedTrackStartedUtc: _reportedTrack?.StartedUtc,
+        ReportedTrackDuration: _reportedTrack?.Duration);
     }
   }
 

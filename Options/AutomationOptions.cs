@@ -18,8 +18,6 @@ public sealed class AutomationOptions {
   public AudioOptions Audio { get; set; } = new();
 
   public ApiOptions Api { get; set; } = new();
-
-  public WebhookOptions Webhooks { get; set; } = new();
 }
 
 public sealed class AudioOptions {
@@ -36,12 +34,4 @@ public sealed class AudioOptions {
 
 public sealed class ApiOptions {
   public string? ControlApiKey { get; set; }
-}
-
-public sealed class WebhookOptions {
-  public bool Enabled { get; set; } = true;
-
-  public int DeliveryBatchSize { get; set; } = 20;
-
-  public int DeliveryPollMilliseconds { get; set; } = 1000;
 }

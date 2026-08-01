@@ -26,7 +26,16 @@ public static class ControlAuthorization {
     }
 
     var xApiKey = request.Headers["X-Api-Key"].ToString();
-    return string.IsNullOrWhiteSpace(xApiKey) ? null : xApiKey.Trim();
+    if (!string.IsNullOrWhiteSpace(xApiKey)) {
+      return xApiKey.Trim();
+    }
+
+    // SignalR's JS client sends accessTokenFactory's token as an
+    // "access_token" query param (on the negotiate request and on
+    // transports like WebSockets that can't carry custom headers) rather
+    // than an Authorization header — PlayoutHub relies on this fallback.
+    var accessToken = request.Query["access_token"].ToString();
+    return string.IsNullOrWhiteSpace(accessToken) ? null : accessToken.Trim();
   }
 
   private static bool FixedTimeEquals(string expected, string provided) {
